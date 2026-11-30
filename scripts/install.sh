@@ -72,9 +72,21 @@ fi
 chmod +x "${TMP_DIR}/ghsp"
 mv "${TMP_DIR}/ghsp" "${INSTALL_DIR}/ghsp"
 
-echo "Installed ghsp to ${INSTALL_DIR}/ghsp"
+# Best-effort auto-install of shell completions into standard XDG directories
+XDG_DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+XDG_CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
+if mkdir -p "${XDG_DATA}/bash-completion/completions" 2>/dev/null; then
+	"${INSTALL_DIR}/ghsp" completion bash > "${XDG_DATA}/bash-completion/completions/ghsp" 2>/dev/null || true
+fi
+if mkdir -p "${XDG_CONF}/fish/completions" 2>/dev/null; then
+	"${INSTALL_DIR}/ghsp" completion fish > "${XDG_CONF}/fish/completions/ghsp.fish" 2>/dev/null || true
+fi
+if mkdir -p "${XDG_DATA}/zsh/site-functions" 2>/dev/null; then
+	"${INSTALL_DIR}/ghsp" completion zsh > "${XDG_DATA}/zsh/site-functions/_ghsp" 2>/dev/null || true
+fi
+
+echo "Installed ghsp to ${INSTALL_DIR}/ghsp (with bash/fish/zsh completions)"
 case ":$PATH:" in
 	*":${INSTALL_DIR}:"*) ;;
 	*) echo "Add ${INSTALL_DIR} to your PATH: export PATH=\"${INSTALL_DIR}:\$PATH\"" ;;
 esac
-echo "Enable autocomplete (example for bash): source <(ghsp completion bash)"

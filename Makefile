@@ -11,7 +11,7 @@ PLATFORMS := \
 	windows/amd64 \
 	windows/arm64
 
-.PHONY: all build build-all test test-unit vet install clean
+.PHONY: all build build-all test test-unit vet install uninstall clean
 
 all: vet test build
 
@@ -45,7 +45,18 @@ install: build
 	@mkdir -p $(HOME)/.local/bin
 	@cp $(BINARY) $(HOME)/.local/bin/$(BINARY)
 	@chmod +x $(HOME)/.local/bin/$(BINARY)
-	@echo "Installed $(BINARY) to $(HOME)/.local/bin/$(BINARY)"
+	@mkdir -p $(HOME)/.local/share/bash-completion/completions $(HOME)/.config/fish/completions $(HOME)/.local/share/zsh/site-functions
+	@$(HOME)/.local/bin/$(BINARY) completion bash > $(HOME)/.local/share/bash-completion/completions/$(BINARY) || true
+	@$(HOME)/.local/bin/$(BINARY) completion fish > $(HOME)/.config/fish/completions/$(BINARY).fish || true
+	@$(HOME)/.local/bin/$(BINARY) completion zsh > $(HOME)/.local/share/zsh/site-functions/_$(BINARY) || true
+	@echo "Installed $(BINARY) and shell completions to $(HOME)/.local"
+
+uninstall:
+	@rm -f $(HOME)/.local/bin/$(BINARY) /usr/local/bin/$(BINARY) \
+		$(HOME)/.local/share/bash-completion/completions/$(BINARY) \
+		$(HOME)/.config/fish/completions/$(BINARY).fish \
+		$(HOME)/.local/share/zsh/site-functions/_$(BINARY)
+	@echo "Removed $(BINARY) and shell completions"
 
 clean:
 	rm -rf $(BINARY) $(DIST_DIR)

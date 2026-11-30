@@ -41,7 +41,9 @@ Prebuilt binaries for Linux, macOS, and Windows (`.exe`) are also attached to ev
 
 ### Shell Autocomplete
 
-Make sure `ghsp` is on your `PATH` (not just `./ghsp`), then add one of these to your shell config (`~/.bashrc`, `~/.zshrc`, etc.):
+The install script (`install.sh`) and `make install` automatically install completion files for Bash, Fish, and Zsh into standard XDG directories (open a new shell or tab to activate).
+
+If you installed via `go install` or want to load completions manually in the current shell:
 
 ```bash
 # Bash
@@ -55,6 +57,14 @@ ghsp completion fish | source
 ```
 
 `ghsp` uses Cobra's built-in completion and automatically suggests archived repo names (`-R`), author names (`--author`), and PR or issue numbers (`view`, `diff`).
+
+### Uninstall
+
+```bash
+rm -f ~/.local/bin/ghsp ~/.local/share/bash-completion/completions/ghsp ~/.config/fish/completions/ghsp.fish ~/.local/share/zsh/site-functions/_ghsp
+# or from the repo:
+make uninstall
+```
 
 ## Commands Explained
 

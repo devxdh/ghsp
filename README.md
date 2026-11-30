@@ -202,6 +202,4 @@ To store archives inside a shared Git repo (for example, an org security archive
 
 ## Docs
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [Development Plan](docs/DEVELOPMENT_PLAN.md)
-- [Testing](docs/TESTING.md)
+- [Command Guide](docs/COMMANDS_GUIDE.md)

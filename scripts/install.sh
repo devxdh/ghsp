@@ -72,24 +72,33 @@ fi
 chmod +x "${TMP_DIR}/ghsp"
 mv "${TMP_DIR}/ghsp" "${INSTALL_DIR}/ghsp"
 
-# Best-effort auto-install of shell completions into standard XDG directories
+# Best-effort auto-install of shell completions into standard directories (Linux & macOS)
 XDG_DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 XDG_CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
+
 if mkdir -p "${XDG_DATA}/bash-completion/completions" 2>/dev/null; then
 	"${INSTALL_DIR}/ghsp" completion bash > "${XDG_DATA}/bash-completion/completions/ghsp" 2>/dev/null || true
 fi
+if [ -d /opt/homebrew/etc/bash_completion.d ] && [ -w /opt/homebrew/etc/bash_completion.d ]; then
+	"${INSTALL_DIR}/ghsp" completion bash > /opt/homebrew/etc/bash_completion.d/ghsp 2>/dev/null || true
+fi
+
 if mkdir -p "${XDG_CONF}/fish/completions" 2>/dev/null; then
 	"${INSTALL_DIR}/ghsp" completion fish > "${XDG_CONF}/fish/completions/ghsp.fish" 2>/dev/null || true
 fi
+
 if mkdir -p "${XDG_DATA}/zsh/site-functions" 2>/dev/null; then
 	"${INSTALL_DIR}/ghsp" completion zsh > "${XDG_DATA}/zsh/site-functions/_ghsp" 2>/dev/null || true
 fi
-if [ -d "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}" ] && mkdir -p "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/completions" 2>/dev/null; then
+if [ -d "$HOME/.oh-my-zsh" ] && mkdir -p "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/completions" 2>/dev/null; then
 	"${INSTALL_DIR}/ghsp" completion zsh > "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/completions/_ghsp" 2>/dev/null || true
 fi
-if [ -d /home/linuxbrew/.linuxbrew/share/zsh/site-functions ] && [ -w /home/linuxbrew/.linuxbrew/share/zsh/site-functions ]; then
-	"${INSTALL_DIR}/ghsp" completion zsh > /home/linuxbrew/.linuxbrew/share/zsh/site-functions/_ghsp 2>/dev/null || true
-fi
+for zdir in /opt/homebrew/share/zsh/site-functions /usr/local/share/zsh/site-functions /home/linuxbrew/.linuxbrew/share/zsh/site-functions; do
+	if [ -d "$zdir" ] && [ -w "$zdir" ]; then
+		"${INSTALL_DIR}/ghsp" completion zsh > "${zdir}/_ghsp" 2>/dev/null || true
+	fi
+done
+rm -f "$HOME"/.zcompdump* 2>/dev/null || true
 
 echo "Installed ghsp to ${INSTALL_DIR}/ghsp (with bash/fish/zsh completions)"
 case ":$PATH:" in

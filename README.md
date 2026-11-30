@@ -17,10 +17,16 @@ When GitHub bans a spam or malicious account, their PRs, issues, and comments di
 
 ## Install
 
-### 1. Direct Binary Install Script (macOS and Linux)
+### 1. Direct Binary Install Script
 
+**macOS and Linux:**
 ```bash
 curl -fsSL https://raw.githubusercontent.com/devxdh/ghsp/main/scripts/install.sh | sh
+```
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/devxdh/ghsp/main/scripts/install.ps1 | iex
 ```
 
 ### 2. Using Go

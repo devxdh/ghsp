@@ -95,6 +95,11 @@ func completeArchivedNumbers(opts *rootOpts, kind store.ItemKind, prefix string)
 	}
 	owner, repo, _ := resolveOptionalRepo(opts.repo, false)
 	items, _ := store.ListItems(rootDir, owner, repo, kind, "")
+	// If no -R was specified and the current git repo has no archived items,
+	// fall back to suggesting archived items across all repos.
+	if len(items) == 0 && strings.TrimSpace(opts.repo) == "" && (owner != "" || repo != "") {
+		items, _ = store.ListItems(rootDir, "", "", kind, "")
+	}
 	var out []string
 	for _, it := range items {
 		numStr := strconv.Itoa(it.Number)

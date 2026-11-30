@@ -3,7 +3,10 @@ package cli
 import (
 	"fmt"
 	"os"
+	"sync"
+	"time"
 
+	"github.com/cli/go-gh/v2/pkg/term"
 	"github.com/devxdh/ghsp/internal/gh"
 	"github.com/devxdh/ghsp/internal/render"
 	"github.com/devxdh/ghsp/internal/scan"
@@ -108,25 +111,30 @@ func newArchiveCmd(rootOpts *rootOpts) *cobra.Command {
 // ArchiveTarget fetches a single PR or issue and persists it with assets, diffs, and red flags.
 func ArchiveTarget(client *gh.Client, rootDir string, t gh.Target) error {
 	itemDir := store.ItemDir(rootDir, t.Owner, t.Repo, t.Kind, t.Number)
+	stop := startSpinner(fmt.Sprintf("Archiving %s/%s#%d...", t.Owner, t.Repo, t.Number))
 
 	switch t.Kind {
 	case store.KindPR:
 		item, diffText, patchText, commitPatches, err := client.FetchPR(t.Owner, t.Repo, t.Number)
 		if err != nil {
+			stop()
 			return err
 		}
 		if diffText != "" {
 			if err := store.SaveFile(itemDir, "pr.diff", []byte(diffText)); err != nil {
+				stop()
 				return err
 			}
 		}
 		if patchText != "" {
 			if err := store.SaveFile(itemDir, "pr.patch", []byte(patchText)); err != nil {
+				stop()
 				return err
 			}
 		}
 		for relPath, data := range commitPatches {
 			if err := store.SaveFile(itemDir, relPath, data); err != nil {
+				stop()
 				return err
 			}
 		}
@@ -135,8 +143,10 @@ func ArchiveTarget(client *gh.Client, rootDir string, t gh.Target) error {
 		item.Flags = scan.Analyze(item, diffText)
 
 		if err := store.SaveItem(rootDir, item); err != nil {
+			stop()
 			return err
 		}
+		stop()
 		fmt.Fprintf(os.Stdout, "Archived PR %s/%s#%d -> %s (flags: %d, assets: %d)\n",
 			t.Owner, t.Repo, t.Number, itemDir, len(item.Flags), len(item.Assets))
 		return nil
@@ -144,6 +154,7 @@ func ArchiveTarget(client *gh.Client, rootDir string, t gh.Target) error {
 	case store.KindIssue:
 		item, err := client.FetchIssue(t.Owner, t.Repo, t.Number)
 		if err != nil {
+			stop()
 			return err
 		}
 		mediaURLs := collectItemMedia(item)
@@ -151,14 +162,50 @@ func ArchiveTarget(client *gh.Client, rootDir string, t gh.Target) error {
 		item.Flags = scan.Analyze(item, "")
 
 		if err := store.SaveItem(rootDir, item); err != nil {
+			stop()
 			return err
 		}
+		stop()
 		fmt.Fprintf(os.Stdout, "Archived Issue %s/%s#%d -> %s (labels: %d, assets: %d)\n",
 			t.Owner, t.Repo, t.Number, itemDir, len(item.Labels), len(item.Assets))
 		return nil
 
 	default:
+		stop()
 		return fmt.Errorf("unknown item kind %q", t.Kind)
+	}
+}
+
+func startSpinner(msg string) func() {
+	if !term.FromEnv().IsTerminalOutput() {
+		return func() {}
+	}
+	frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		ticker := time.NewTicker(80 * time.Millisecond)
+		defer ticker.Stop()
+		i := 0
+		for {
+			select {
+			case <-done:
+				fmt.Fprint(os.Stderr, "\r\033[K")
+				return
+			case <-ticker.C:
+				fmt.Fprintf(os.Stderr, "\r\033[K%s %s", frames[i%len(frames)], msg)
+				i++
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			close(done)
+			wg.Wait()
+		})
 	}
 }
 

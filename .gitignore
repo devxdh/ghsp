@@ -1,0 +1,6 @@
+# Binaries and build artifacts
+/ghsp
+/ghsp.exe
+/dist/
+*.test
+*.out

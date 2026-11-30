@@ -72,6 +72,10 @@ ghsp pr diff 15183 -R cli/cli
 
 # Before/after diffs from force-pushes
 ghsp pr diff 15183 -R cli/cli --force-push
+
+# Specific commit patch (full or short SHA) or all commit patches
+ghsp pr diff 15183 -R cli/cli --commit d9f06d31
+ghsp pr diff 15183 -R cli/cli --commits
 ```
 
 ## 6. Auto-Detect Current Repo

@@ -14,29 +14,40 @@ const (
 	snippetPreviewSize = 80
 )
 
-// Analyze runs the 3 lightweight forensic checks on an archived item and its diff:
+// Analyze runs the 3 lightweight forensic checks on an archived item, its PR diff,
+// and any archived commit/force-push patches:
 // 1. Long added lines (>300 chars) or >40 consecutive spaces/tabs (off-screen hiding).
 // 2. Invisible or BiDi override Unicode characters (Trojan Source / zero-width).
 // 3. Suppression correlation: force_push + outdated/minimized bot warning.
-func Analyze(item *store.ArchivedItem, diffText string) []store.RedFlag {
+func Analyze(item *store.ArchivedItem, diffText string, extraPatches ...map[string][]byte) []store.RedFlag {
 	var flags []store.RedFlag
-	flags = append(flags, scanDiff(diffText)...)
+	flags = append(flags, scanDiff(diffText, "")...)
+	for _, m := range extraPatches {
+		for name, data := range m {
+			flags = append(flags, scanDiff(string(data), name)...)
+		}
+	}
 	flags = append(flags, scanUnicodeInText("item.body", item.Body)...)
 	flags = append(flags, scanSuppression(item)...)
 	return flags
 }
 
-func scanDiff(diffText string) []store.RedFlag {
+func scanDiff(diffText, sourcePrefix string) []store.RedFlag {
 	if diffText == "" {
 		return nil
 	}
 	var flags []store.RedFlag
-	currentFile := ""
+	currentFile := sourcePrefix
 	lineNum := 0
 
 	for _, rawLine := range strings.Split(diffText, "\n") {
 		if strings.HasPrefix(rawLine, "+++ b/") {
-			currentFile = strings.TrimPrefix(rawLine, "+++ b/")
+			name := strings.TrimPrefix(rawLine, "+++ b/")
+			if sourcePrefix != "" {
+				currentFile = sourcePrefix + ":" + name
+			} else {
+				currentFile = name
+			}
 			lineNum = 0
 			continue
 		}

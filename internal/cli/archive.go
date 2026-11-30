@@ -146,7 +146,7 @@ func ArchiveTarget(client *gh.Client, rootDir string, t gh.Target) error {
 		}
 		mediaURLs := collectItemMedia(item)
 		item.Assets = gh.DownloadAssets(itemDir, client.Token(), mediaURLs)
-		item.Flags = scan.Analyze(item, diffText)
+		item.Flags = scan.Analyze(item, diffText, commitPatches)
 
 		if err := store.SaveItem(rootDir, item); err != nil {
 			stop()

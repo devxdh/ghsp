@@ -63,3 +63,17 @@ func TestAnalyzeCleanDiff(t *testing.T) {
 		t.Fatalf("expected no flags on clean diff, got %+v", flags)
 	}
 }
+
+func TestAnalyzeForcePushedPatch(t *testing.T) {
+	cleanPRDiff := "+++ b/main.go\n@@ -1 +1 @@\n+fmt.Println(\"clean\")\n"
+	hiddenPatch := map[string][]byte{
+		"commits/deadbeef.patch": []byte("+++ b/api.js\n@@ -1 +1 @@\n+const a = 1;" + strings.Repeat("\t", 45) + "evil();\n"),
+	}
+	flags := Analyze(&store.ArchivedItem{Body: "Normal PR"}, cleanPRDiff, hiddenPatch)
+	if len(flags) == 0 || flags[0].Rule != "whitespace-obfuscation" {
+		t.Fatalf("expected whitespace-obfuscation in force-pushed patch, got %+v", flags)
+	}
+	if !strings.HasPrefix(flags[0].File, "commits/deadbeef.patch:") {
+		t.Fatalf("expected patch file prefix, got %q", flags[0].File)
+	}
+}

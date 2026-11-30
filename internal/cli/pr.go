@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/devxdh/ghsp/internal/render"
 	"github.com/devxdh/ghsp/internal/store"
@@ -107,6 +108,8 @@ func newPRViewCmd(rootOpts *rootOpts) *cobra.Command {
 
 func newPRDiffCmd(rootOpts *rootOpts) *cobra.Command {
 	var forcePush bool
+	var commitSHA string
+	var allCommits bool
 
 	cmd := &cobra.Command{
 		Use:   "diff <number|url>",
@@ -127,6 +130,51 @@ func newPRDiffCmd(rootOpts *rootOpts) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			commitsDir := filepath.Join(store.ItemDir(rootDir, owner, repo, store.KindPR, num), "commits")
+
+			if commitSHA != "" {
+				if strings.ContainsAny(commitSHA, "/\\.") {
+					return fmt.Errorf("invalid commit SHA %q", commitSHA)
+				}
+				matches, err := filepath.Glob(filepath.Join(commitsDir, commitSHA+"*.patch"))
+				if err != nil {
+					return err
+				}
+				if len(matches) == 0 {
+					return fmt.Errorf("no archived commit patch matching %q", commitSHA)
+				}
+				for _, m := range matches {
+					data, err := os.ReadFile(m)
+					if err != nil {
+						return err
+					}
+					fmt.Fprintf(os.Stdout, "=== %s ===\n", filepath.Base(m))
+					render.PrintDiff(os.Stdout, string(data))
+					fmt.Fprintln(os.Stdout)
+				}
+				return nil
+			}
+
+			if allCommits {
+				matches, err := filepath.Glob(filepath.Join(commitsDir, "*.patch"))
+				if err != nil {
+					return err
+				}
+				if len(matches) == 0 {
+					fmt.Fprintln(os.Stdout, "No commit patches archived for this PR.")
+					return nil
+				}
+				for _, m := range matches {
+					data, err := os.ReadFile(m)
+					if err != nil {
+						return err
+					}
+					fmt.Fprintf(os.Stdout, "=== %s ===\n", filepath.Base(m))
+					render.PrintDiff(os.Stdout, string(data))
+					fmt.Fprintln(os.Stdout)
+				}
+				return nil
+			}
 
 			if !forcePush {
 				diffText, err := store.LoadDiff(rootDir, owner, repo, num, "pr.diff")
@@ -137,7 +185,6 @@ func newPRDiffCmd(rootOpts *rootOpts) *cobra.Command {
 				return nil
 			}
 
-			commitsDir := filepath.Join(store.ItemDir(rootDir, owner, repo, store.KindPR, num), "commits")
 			matches, err := filepath.Glob(filepath.Join(commitsDir, "forcepush-*.diff"))
 			if err != nil {
 				return err
@@ -160,6 +207,8 @@ func newPRDiffCmd(rootOpts *rootOpts) *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&forcePush, "force-push", false, "Show archived force-push before/after diffs")
+	cmd.Flags().StringVar(&commitSHA, "commit", "", "Show archived patch for a specific commit SHA (full or prefix)")
+	cmd.Flags().BoolVar(&allCommits, "commits", false, "Show all archived commit patches")
 	return cmd
 }
 

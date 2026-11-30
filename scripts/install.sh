@@ -84,6 +84,12 @@ fi
 if mkdir -p "${XDG_DATA}/zsh/site-functions" 2>/dev/null; then
 	"${INSTALL_DIR}/ghsp" completion zsh > "${XDG_DATA}/zsh/site-functions/_ghsp" 2>/dev/null || true
 fi
+if [ -d "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}" ] && mkdir -p "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/completions" 2>/dev/null; then
+	"${INSTALL_DIR}/ghsp" completion zsh > "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/completions/_ghsp" 2>/dev/null || true
+fi
+if [ -d /home/linuxbrew/.linuxbrew/share/zsh/site-functions ] && [ -w /home/linuxbrew/.linuxbrew/share/zsh/site-functions ]; then
+	"${INSTALL_DIR}/ghsp" completion zsh > /home/linuxbrew/.linuxbrew/share/zsh/site-functions/_ghsp 2>/dev/null || true
+fi
 
 echo "Installed ghsp to ${INSTALL_DIR}/ghsp (with bash/fish/zsh completions)"
 case ":$PATH:" in

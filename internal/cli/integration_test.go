@@ -194,10 +194,24 @@ func TestEndToEndBinaryCLI(t *testing.T) {
 		t.Fatalf("expected issue #%d in list output, got:\n%s", issueTarget.Number, issueListOut)
 	}
 
-	// 3. View PR & Issue offline with --comments
+	// 3. View PR & Issue offline with --comments (with -R, without -R fallback, and via URL)
 	prViewOut := run("pr", "view", strconv.Itoa(prTarget.Number), "--dir", archiveDir, "-R", repoSlug, "--comments")
 	if !strings.Contains(prViewOut, prs[0].Title) {
 		t.Fatalf("pr view missing title")
+	}
+	prViewFallback := run("pr", "view", strconv.Itoa(prTarget.Number), "--dir", archiveDir)
+	if !strings.Contains(prViewFallback, prs[0].Title) {
+		t.Fatalf("pr view without -R fallback missing title")
+	}
+	prViewURL := run("pr", "view", prURL, "--dir", archiveDir)
+	if !strings.Contains(prViewURL, prs[0].Title) {
+		t.Fatalf("pr view by URL missing title")
+	}
+
+	// 3b. Status overview command
+	statusOut := run("status", "--dir", archiveDir)
+	if !strings.Contains(statusOut, "1 PR(s), 1 Issue(s)") {
+		t.Fatalf("unexpected status output:\n%s", statusOut)
 	}
 
 	issueViewOut := run("issue", "view", strconv.Itoa(issueTarget.Number), "--dir", archiveDir, "-R", repoSlug, "--comments")
@@ -223,9 +237,9 @@ func TestEndToEndBinaryCLI(t *testing.T) {
 		t.Fatalf("expected __complete to suggest %d, got:\n%s", prTarget.Number, compOut)
 	}
 
-	// 7. Delete single PR and then --all
-	delOut := run("delete", "--dir", archiveDir, "-R", repoSlug, "--pr", strconv.Itoa(prTarget.Number))
-	if !strings.Contains(delOut, "Deleted archived PR") {
+	// 7. Delete single PR by URL and then --all
+	delOut := run("delete", "--dir", archiveDir, prURL)
+	if !strings.Contains(delOut, "Deleted archived pr") {
 		t.Fatalf("unexpected delete output: %s", delOut)
 	}
 	delAllOut := run("delete", "--dir", archiveDir, "--all")

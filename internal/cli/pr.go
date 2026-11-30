@@ -5,10 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 
-	"github.com/devxdh/ghsp/internal/gh"
 	"github.com/devxdh/ghsp/internal/render"
 	"github.com/devxdh/ghsp/internal/store"
 	"github.com/spf13/cobra"
@@ -74,7 +71,7 @@ func newPRViewCmd(rootOpts *rootOpts) *cobra.Command {
 	var asJSON bool
 
 	cmd := &cobra.Command{
-		Use:   "view <number>",
+		Use:   "view <number|url>",
 		Short: "View an archived pull request offline",
 		Args:  cobra.ExactArgs(1),
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
@@ -84,15 +81,11 @@ func newPRViewCmd(rootOpts *rootOpts) *cobra.Command {
 			return completeArchivedNumbers(rootOpts, store.KindPR, toComplete), cobra.ShellCompDirectiveNoFileComp
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			num, err := strconv.Atoi(strings.TrimPrefix(args[0], "#"))
-			if err != nil {
-				return fmt.Errorf("invalid PR number %q", args[0])
-			}
-			owner, repo, err := gh.ParseRepo(rootOpts.repo)
+			rootDir, err := store.ResolveRoot(rootOpts.dir)
 			if err != nil {
 				return err
 			}
-			rootDir, err := store.ResolveRoot(rootOpts.dir)
+			owner, repo, num, err := resolveArchivedTarget(rootDir, rootOpts.repo, store.KindPR, args[0])
 			if err != nil {
 				return err
 			}
@@ -116,7 +109,7 @@ func newPRDiffCmd(rootOpts *rootOpts) *cobra.Command {
 	var forcePush bool
 
 	cmd := &cobra.Command{
-		Use:   "diff <number>",
+		Use:   "diff <number|url>",
 		Short: "View the diff of an archived pull request offline",
 		Args:  cobra.ExactArgs(1),
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
@@ -126,15 +119,11 @@ func newPRDiffCmd(rootOpts *rootOpts) *cobra.Command {
 			return completeArchivedNumbers(rootOpts, store.KindPR, toComplete), cobra.ShellCompDirectiveNoFileComp
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			num, err := strconv.Atoi(strings.TrimPrefix(args[0], "#"))
-			if err != nil {
-				return fmt.Errorf("invalid PR number %q", args[0])
-			}
-			owner, repo, err := gh.ParseRepo(rootOpts.repo)
+			rootDir, err := store.ResolveRoot(rootOpts.dir)
 			if err != nil {
 				return err
 			}
-			rootDir, err := store.ResolveRoot(rootOpts.dir)
+			owner, repo, num, err := resolveArchivedTarget(rootDir, rootOpts.repo, store.KindPR, args[0])
 			if err != nil {
 				return err
 			}

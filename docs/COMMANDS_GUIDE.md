@@ -25,9 +25,13 @@ ghsp archive --org cli --author aloneangel45 --list-only
 ghsp archive -R cli/cli --author aloneangel45
 ```
 
-## 3. List Archived Items (Offline)
+## 3. Overview and List Archived Items (Offline)
 
 ```bash
+# Show archive folder path and everything saved locally
+ghsp status
+ghsp list
+
 # List for a specific repo
 ghsp pr list -R cli/cli
 ghsp issue list -R cli/cli

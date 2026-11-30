@@ -68,7 +68,13 @@ func newArchiveCmd(rootOpts *rootOpts) *cobra.Command {
 						return err
 					}
 				}
+				scope := org
+				if scope == "" {
+					scope = owner + "/" + repo
+				}
+				stopSearch := startSpinner(fmt.Sprintf("Searching %s for @%s...", scope, author))
 				results, err := client.SearchByAuthor(owner, repo, org, author)
+				stopSearch()
 				if err != nil {
 					return err
 				}

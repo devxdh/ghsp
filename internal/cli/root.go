@@ -38,6 +38,7 @@ func NewRootCmd() *cobra.Command {
 		newDeleteCmd(opts),
 		newPRCmd(opts),
 		newIssueCmd(opts),
+		newStatusCmd(opts),
 	)
 	cmd.InitDefaultCompletionCmd()
 	return cmd
@@ -63,6 +64,61 @@ func resolveOptionalRepo(repoFlag string, allRepos bool) (string, string, error)
 		return "", "", nil
 	}
 	return owner, repo, nil
+}
+
+// resolveArchivedTarget accepts a PR/issue number or full GitHub URL.
+// When -R is omitted and the current git repo doesn't contain the item, it checks
+// all local archives and resolves uniquely if only one repo has that number.
+func resolveArchivedTarget(rootDir, repoFlag string, expectedKind store.ItemKind, arg string) (string, string, int, error) {
+	if strings.HasPrefix(arg, "http://") || strings.HasPrefix(arg, "https://") {
+		t, err := gh.ParseTargetURL(arg)
+		if err != nil {
+			return "", "", 0, err
+		}
+		if t.Kind != expectedKind {
+			return "", "", 0, fmt.Errorf("URL %q is a %s, expected %s", arg, t.Kind, expectedKind)
+		}
+		return t.Owner, t.Repo, t.Number, nil
+	}
+
+	num, err := strconv.Atoi(strings.TrimPrefix(arg, "#"))
+	if err != nil || num <= 0 {
+		return "", "", 0, fmt.Errorf("invalid %s number or URL %q", expectedKind, arg)
+	}
+
+	if strings.TrimSpace(repoFlag) != "" {
+		owner, repo, err := gh.ParseRepo(repoFlag)
+		if err != nil {
+			return "", "", 0, err
+		}
+		return owner, repo, num, nil
+	}
+
+	if owner, repo, err := gh.ParseRepo(""); err == nil {
+		if _, loadErr := store.LoadItem(rootDir, owner, repo, expectedKind, num); loadErr == nil {
+			return owner, repo, num, nil
+		}
+	}
+
+	all, _ := store.ListItems(rootDir, "", "", expectedKind, "")
+	var matches []*store.ArchivedItem
+	for _, it := range all {
+		if it.Number == num {
+			matches = append(matches, it)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return "", "", 0, fmt.Errorf("archived %s #%d not found (archive it first or pass -R owner/repo)", expectedKind, num)
+	case 1:
+		return matches[0].Owner, matches[0].Repo, num, nil
+	default:
+		var repos []string
+		for _, m := range matches {
+			repos = append(repos, m.Owner+"/"+m.Repo)
+		}
+		return "", "", 0, fmt.Errorf("multiple archived repos contain %s #%d (%s); specify -R owner/repo", expectedKind, num, strings.Join(repos, ", "))
+	}
 }
 
 func completeArchivedRepos(opts *rootOpts, prefix string) []string {

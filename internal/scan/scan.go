@@ -2,6 +2,7 @@ package scan
 
 import (
 	"fmt"
+	"path"
 	"strings"
 	"unicode/utf8"
 
@@ -14,17 +15,19 @@ const (
 	snippetPreviewSize = 80
 )
 
-// Analyze runs the 3 lightweight forensic checks on an archived item, its PR diff,
+// Analyze runs the lightweight forensic checks on an archived item, its PR diff,
 // and any archived commit/force-push patches:
 // 1. Long added lines (>300 chars) or >40 consecutive spaces/tabs (off-screen hiding).
 // 2. Invisible or BiDi override Unicode characters (Trojan Source / zero-width).
 // 3. Suppression correlation: force_push + outdated/minimized bot warning.
+// 4. Sensitive CI, build, or execution config file modifications.
 func Analyze(item *store.ArchivedItem, diffText string, extraPatches ...map[string][]byte) []store.RedFlag {
 	var flags []store.RedFlag
-	flags = append(flags, scanDiff(diffText, "")...)
+	seenSensitive := make(map[string]struct{})
+	flags = append(flags, scanDiff(diffText, "", seenSensitive)...)
 	for _, m := range extraPatches {
 		for name, data := range m {
-			flags = append(flags, scanDiff(string(data), name)...)
+			flags = append(flags, scanDiff(string(data), name, seenSensitive)...)
 		}
 	}
 	flags = append(flags, scanUnicodeInText("item.body", item.Body)...)
@@ -32,7 +35,11 @@ func Analyze(item *store.ArchivedItem, diffText string, extraPatches ...map[stri
 	return flags
 }
 
-func scanDiff(diffText, sourcePrefix string) []store.RedFlag {
+// scanDiff walks added lines in a unified diff to catch:
+// - sensitive CI/build files being modified
+// - very long lines or long runs of spaces/tabs that hide code off-screen
+// - invisible or bidirectional Unicode characters
+func scanDiff(diffText, sourcePrefix string, seenSensitive map[string]struct{}) []store.RedFlag {
 	if diffText == "" {
 		return nil
 	}
@@ -43,6 +50,17 @@ func scanDiff(diffText, sourcePrefix string) []store.RedFlag {
 	for _, rawLine := range strings.Split(diffText, "\n") {
 		if strings.HasPrefix(rawLine, "+++ b/") {
 			name := strings.TrimPrefix(rawLine, "+++ b/")
+			if isSensitiveFile(name) {
+				if _, ok := seenSensitive[name]; !ok {
+					seenSensitive[name] = struct{}{}
+					flags = append(flags, store.RedFlag{
+						Severity: "INFO",
+						Rule:     "sensitive-file-touch",
+						Message:  "modifies CI, build, or execution config file",
+						File:     name,
+					})
+				}
+			}
 			if sourcePrefix != "" {
 				currentFile = sourcePrefix + ":" + name
 			} else {
@@ -95,6 +113,8 @@ func scanUnicodeInText(location, text string) []store.RedFlag {
 	return nil
 }
 
+// scanSuppression flags a PR when an attacker force-pushes while a bot warning
+// is marked outdated or minimized, which hides the warning in GitHub's UI.
 func scanSuppression(item *store.ArchivedItem) []store.RedFlag {
 	var hasForcePush bool
 	var suppressedBots []string
@@ -152,6 +172,24 @@ func truncate(s string, max int) string {
 		return s
 	}
 	return s[:max] + "..."
+}
+
+func isSensitiveFile(filePath string) bool {
+	if strings.HasPrefix(filePath, ".github/workflows/") {
+		return true
+	}
+	base := path.Base(filePath)
+	switch base {
+	case "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
+		"Makefile", "Dockerfile", "setup.py", "pyproject.toml", "go.mod":
+		return true
+	}
+	for _, prefix := range []string{"jest.config.", "vitest.config.", "webpack.config.", "vite.config."} {
+		if strings.HasPrefix(base, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func unique(in []string) []string {

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
@@ -15,9 +16,10 @@ import (
 
 // Client wraps go-gh REST and GraphQL clients using the user's active gh auth.
 type Client struct {
-	gql   *api.GraphQLClient
-	rest  *api.RESTClient
-	token string
+	gql        *api.GraphQLClient
+	rest       *api.RESTClient
+	httpClient *http.Client
+	token      string
 }
 
 // NewClient initializes a GitHub client using the user's gh CLI authentication.
@@ -31,7 +33,12 @@ func NewClient() (*Client, error) {
 		return nil, fmt.Errorf("init gh rest client: %w", err)
 	}
 	token, _ := auth.TokenForHost("github.com")
-	return &Client{gql: gql, rest: rest, token: token}, nil
+	return &Client{
+		gql:        gql,
+		rest:       rest,
+		httpClient: newSafeHTTPClient(30 * time.Second),
+		token:      token,
+	}, nil
 }
 
 // Token returns the resolved GitHub token for asset downloads.
@@ -62,6 +69,38 @@ type pageInfo struct {
 	EndCursor   string `json:"endCursor"`
 }
 
+type gqlEditNode struct {
+	ID        string     `json:"id"`
+	EditedAt  time.Time  `json:"editedAt"`
+	Diff      string     `json:"diff"`
+	DeletedAt *time.Time `json:"deletedAt"`
+	Editor    *gqlActor  `json:"editor"`
+}
+
+func appendEditEvents(dst []store.TimelineEvent, target string, edits []gqlEditNode) []store.TimelineEvent {
+	for _, ed := range edits {
+		if strings.TrimSpace(ed.Diff) == "" && ed.DeletedAt == nil {
+			continue
+		}
+		editor, editorType := actorLogin(ed.Editor)
+		detail := target
+		if ed.DeletedAt != nil {
+			detail += " (edit deleted at " + ed.DeletedAt.Format(time.RFC3339) + ")"
+		}
+		dst = append(dst, store.TimelineEvent{
+			ID:        ed.ID,
+			Kind:      store.EventEdit,
+			CreatedAt: ed.EditedAt,
+			Actor:     editor,
+			ActorType: editorType,
+			Action:    "edited",
+			Detail:    detail,
+			Body:      ed.Diff,
+		})
+	}
+	return dst
+}
+
 // FetchPR retrieves a PR, its chronological timeline, diff/patch, commit patches, and CI checks.
 func (c *Client) FetchPR(owner, repo string, number int) (*store.ArchivedItem, string, string, map[string][]byte, error) {
 	const query = `
@@ -87,6 +126,15 @@ query($owner: String!, $repo: String!, $number: Int!) {
       author { __typename login }
       labels(first: 100) {
         nodes { name color description }
+      }
+      userContentEdits(first: 20) {
+        nodes {
+          id
+          editedAt
+          diff
+          deletedAt
+          editor { __typename login }
+        }
       }
       commits(last: 1) {
         nodes {
@@ -139,6 +187,9 @@ query($owner: String!, $repo: String!, $number: Int!) {
 				Labels            struct {
 					Nodes []gqlLabel `json:"nodes"`
 				} `json:"labels"`
+				UserContentEdits struct {
+					Nodes []gqlEditNode `json:"nodes"`
+				} `json:"userContentEdits"`
 				Commits struct {
 					Nodes []struct {
 						Commit struct {
@@ -244,14 +295,20 @@ query($owner: String!, $repo: String!, $number: Int!) {
 	item.Timeline = append(item.Timeline, reviews...)
 	item.Timeline = append(item.Timeline, threadComments...)
 	item.Timeline = append(item.Timeline, timelineEvents...)
+	item.Timeline = appendEditEvents(item.Timeline, "PR description", pr.UserContentEdits.Nodes)
 	sortTimeline(item.Timeline)
 
 	// Fetch raw PR diff and patch.
 	diffText, _ := c.fetchRawAccept(fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number), "application/vnd.github.v3.diff")
 	patchText, _ := c.fetchRawAccept(fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number), "application/vnd.github.v3.patch")
 
-	// Fetch commit patches (including force-push before/after SHAs).
-	commitPatches := make(map[string][]byte)
+	// Fetch commit patches and force-push compare diffs with bounded concurrency.
+	type patchJob struct {
+		relPath string
+		apiPath string
+		accept  string
+	}
+	var jobs []patchJob
 	seenSHA := make(map[string]struct{})
 	for _, sha := range commitSHAs {
 		if sha == "" {
@@ -261,20 +318,41 @@ query($owner: String!, $repo: String!, $number: Int!) {
 			continue
 		}
 		seenSHA[sha] = struct{}{}
-		if p, err := c.fetchRawAccept(fmt.Sprintf("repos/%s/%s/commits/%s", owner, repo, sha), "application/vnd.github.v3.patch"); err == nil && p != "" {
-			commitPatches[fmt.Sprintf("commits/%s.patch", sha)] = []byte(p)
-		}
+		jobs = append(jobs, patchJob{
+			relPath: fmt.Sprintf("commits/%s.patch", sha),
+			apiPath: fmt.Sprintf("repos/%s/%s/commits/%s", owner, repo, sha),
+			accept:  "application/vnd.github.v3.patch",
+		})
 	}
 	for _, fp := range forcePushes {
 		if fp.BeforeCommit == "" || fp.AfterCommit == "" {
 			continue
 		}
-		cmpPath := fmt.Sprintf("repos/%s/%s/compare/%s...%s", owner, repo, fp.BeforeCommit, fp.AfterCommit)
-		if d, err := c.fetchRawAccept(cmpPath, "application/vnd.github.v3.diff"); err == nil && d != "" {
-			name := fmt.Sprintf("commits/forcepush-%s..%s.diff", shortSHA(fp.BeforeCommit), shortSHA(fp.AfterCommit))
-			commitPatches[name] = []byte(d)
-		}
+		jobs = append(jobs, patchJob{
+			relPath: fmt.Sprintf("commits/forcepush-%s..%s.diff", shortSHA(fp.BeforeCommit), shortSHA(fp.AfterCommit)),
+			apiPath: fmt.Sprintf("repos/%s/%s/compare/%s...%s", owner, repo, fp.BeforeCommit, fp.AfterCommit),
+			accept:  "application/vnd.github.v3.diff",
+		})
 	}
+
+	commitPatches := make(map[string][]byte)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for _, job := range jobs {
+		wg.Add(1)
+		go func(j patchJob) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			if body, err := c.fetchRawAccept(j.apiPath, j.accept); err == nil && body != "" {
+				mu.Lock()
+				commitPatches[j.relPath] = []byte(body)
+				mu.Unlock()
+			}
+		}(job)
+	}
+	wg.Wait()
 
 	return item, diffText, patchText, commitPatches, nil
 }
@@ -299,6 +377,15 @@ query($owner: String!, $repo: String!, $number: Int!) {
       labels(first: 100) {
         nodes { name color description }
       }
+      userContentEdits(first: 20) {
+        nodes {
+          id
+          editedAt
+          diff
+          deletedAt
+          editor { __typename login }
+        }
+      }
     }
   }
 }`
@@ -320,6 +407,9 @@ query($owner: String!, $repo: String!, $number: Int!) {
 				Labels            struct {
 					Nodes []gqlLabel `json:"nodes"`
 				} `json:"labels"`
+				UserContentEdits struct {
+					Nodes []gqlEditNode `json:"nodes"`
+				} `json:"userContentEdits"`
 			} `json:"issue"`
 		} `json:"repository"`
 	}
@@ -369,6 +459,7 @@ query($owner: String!, $repo: String!, $number: Int!) {
 
 	item.Timeline = append(item.Timeline, comments...)
 	item.Timeline = append(item.Timeline, events...)
+	item.Timeline = appendEditEvents(item.Timeline, "issue description", iss.UserContentEdits.Nodes)
 	sortTimeline(item.Timeline)
 
 	return item, nil
@@ -522,6 +613,15 @@ query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
           isMinimized
           minimizedReason
           author { __typename login }
+          userContentEdits(first: 20) {
+            nodes {
+              id
+              editedAt
+              diff
+              deletedAt
+              editor { __typename login }
+            }
+          }
         }
       }
     }
@@ -538,6 +638,9 @@ query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
 		IsMinimized       bool       `json:"isMinimized"`
 		MinimizedReason   string     `json:"minimizedReason"`
 		Author            *gqlActor  `json:"author"`
+		UserContentEdits  struct {
+			Nodes []gqlEditNode `json:"nodes"`
+		} `json:"userContentEdits"`
 	}
 
 	var events []store.TimelineEvent
@@ -589,6 +692,7 @@ query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
 				IsMinimized:       n.IsMinimized,
 				MinimizedReason:   n.MinimizedReason,
 			})
+			events = appendEditEvents(events, fmt.Sprintf("comment by @%s", login), n.UserContentEdits.Nodes)
 		}
 		if !pi.HasNextPage {
 			break
@@ -719,6 +823,15 @@ query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
               minimizedReason
               outdated
               author { __typename login }
+              userContentEdits(first: 20) {
+                nodes {
+                  id
+                  editedAt
+                  diff
+                  deletedAt
+                  editor { __typename login }
+                }
+              }
             }
           }
         }
@@ -755,6 +868,9 @@ query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
 									MinimizedReason   string     `json:"minimizedReason"`
 									Outdated          bool       `json:"outdated"`
 									Author            *gqlActor  `json:"author"`
+									UserContentEdits  struct {
+										Nodes []gqlEditNode `json:"nodes"`
+									} `json:"userContentEdits"`
 								} `json:"nodes"`
 							} `json:"comments"`
 						} `json:"nodes"`
@@ -787,6 +903,7 @@ query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
 					Line:              th.Line,
 					DiffHunk:          cm.DiffHunk,
 				})
+				events = appendEditEvents(events, fmt.Sprintf("review comment on %s:%d by @%s", th.Path, th.Line, login), cm.UserContentEdits.Nodes)
 			}
 		}
 		if !resp.Repository.PullRequest.ReviewThreads.PageInfo.HasNextPage {
@@ -1097,7 +1214,10 @@ func (c *Client) fetchRESTWithHeader(apiPath, accept string) (string, error) {
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "ghsp/1.0")
 
-	httpClient := newSafeHTTPClient(30 * time.Second)
+	httpClient := c.httpClient
+	if httpClient == nil {
+		httpClient = newSafeHTTPClient(30 * time.Second)
+	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return "", err

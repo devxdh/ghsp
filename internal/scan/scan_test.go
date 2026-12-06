@@ -77,3 +77,14 @@ func TestAnalyzeForcePushedPatch(t *testing.T) {
 		t.Fatalf("expected patch file prefix, got %q", flags[0].File)
 	}
 }
+
+func TestAnalyzeSensitiveFileTouch(t *testing.T) {
+	diff := "+++ b/.github/workflows/ci.yml\n@@ -1 +1 @@\n+run: echo hi\n+++ b/package.json\n@@ -1 +1 @@\n+\"test\": \"jest\"\n"
+	flags := Analyze(&store.ArchivedItem{Body: "Fix"}, diff)
+	if len(flags) != 2 {
+		t.Fatalf("expected 2 sensitive-file-touch flags, got %+v", flags)
+	}
+	if flags[0].Rule != "sensitive-file-touch" || flags[1].Rule != "sensitive-file-touch" {
+		t.Fatalf("unexpected rules: %+v", flags)
+	}
+}

@@ -70,7 +70,8 @@ func LoadItem(root, owner, repo string, kind ItemKind, number int) (*ArchivedIte
 	return &item, nil
 }
 
-// ListItems scans archived items for a repo (or all repos if owner/repo are empty).
+// ListItems walks the archive root (or a single owner/repo) and returns saved items
+// matching kind and optional author, sorted newest first.
 func ListItems(root, owner, repo string, kind ItemKind, author string) ([]*ArchivedItem, error) {
 	var searchBase string
 	switch {
@@ -82,6 +83,7 @@ func ListItems(root, owner, repo string, kind ItemKind, author string) ([]*Archi
 		searchBase = root
 	}
 
+	// Missing directory simply means nothing has been archived yet.
 	if _, err := os.Stat(searchBase); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -98,6 +100,7 @@ func ListItems(root, owner, repo string, kind ItemKind, author string) ([]*Archi
 		if !d.IsDir() {
 			return nil
 		}
+		// Match folders shaped like .../<group>/<number>.
 		if filepath.Base(filepath.Dir(path)) != group {
 			return nil
 		}
@@ -117,7 +120,7 @@ func ListItems(root, owner, repo string, kind ItemKind, author string) ([]*Archi
 			return filepath.SkipDir
 		}
 		items = append(items, &item)
-		return filepath.SkipDir
+		return filepath.SkipDir // No need to walk into commits/ or assets/.
 	})
 	if err != nil {
 		return nil, err
@@ -190,6 +193,8 @@ func DeleteAll(root string) error {
 	return os.RemoveAll(root)
 }
 
+// writeAtomic writes to a temp file in the same directory and renames it into place
+// so an interrupted save never leaves behind a half-written JSON or diff file.
 func writeAtomic(target string, data []byte) error {
 	dir := filepath.Dir(target)
 	tmp, err := os.CreateTemp(dir, ".tmp-*")

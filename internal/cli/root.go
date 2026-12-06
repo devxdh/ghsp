@@ -66,9 +66,9 @@ func resolveOptionalRepo(repoFlag string, allRepos bool) (string, string, error)
 	return owner, repo, nil
 }
 
-// resolveArchivedTarget accepts a PR/issue number or full GitHub URL.
-// When -R is omitted and the current git repo doesn't contain the item, it checks
-// all local archives and resolves uniquely if only one repo has that number.
+// resolveArchivedTarget turns a PR/issue number or full GitHub URL into (owner, repo, number).
+// If -R is omitted and the current git directory doesn't have that item archived, it checks
+// all local archives and opens it automatically when only one repo has that number.
 func resolveArchivedTarget(rootDir, repoFlag string, expectedKind store.ItemKind, arg string) (string, string, int, error) {
 	if strings.HasPrefix(arg, "http://") || strings.HasPrefix(arg, "https://") {
 		t, err := gh.ParseTargetURL(arg)

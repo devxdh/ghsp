@@ -97,6 +97,7 @@ func newArchiveCmd(rootOpts *rootOpts) *cobra.Command {
 				return fmt.Errorf("specify at least one URL, --pr, --issue, or --author")
 			}
 
+			targets = deduplicateTargets(targets)
 			for _, t := range targets {
 				if err := ArchiveTarget(client, rootDir, t); err != nil {
 					return err
@@ -152,6 +153,10 @@ func ArchiveTarget(client *gh.Client, rootDir string, t gh.Target) error {
 			stop()
 			return err
 		}
+		if err := store.SaveFile(itemDir, "report.md", []byte(render.BuildMarkdownReport(item))); err != nil {
+			stop()
+			return err
+		}
 		stop()
 		fmt.Fprintf(os.Stdout, "Archived PR %s/%s#%d -> %s (flags: %d, assets: %d)\n",
 			t.Owner, t.Repo, t.Number, itemDir, len(item.Flags), len(item.Assets))
@@ -171,6 +176,10 @@ func ArchiveTarget(client *gh.Client, rootDir string, t gh.Target) error {
 			stop()
 			return err
 		}
+		if err := store.SaveFile(itemDir, "report.md", []byte(render.BuildMarkdownReport(item))); err != nil {
+			stop()
+			return err
+		}
 		stop()
 		fmt.Fprintf(os.Stdout, "Archived Issue %s/%s#%d -> %s (labels: %d, assets: %d)\n",
 			t.Owner, t.Repo, t.Number, itemDir, len(item.Labels), len(item.Assets))
@@ -182,6 +191,8 @@ func ArchiveTarget(client *gh.Client, rootDir string, t gh.Target) error {
 	}
 }
 
+// startSpinner shows a simple braille spinner on stderr while a network step runs.
+// It does nothing when output is piped, and returns a stop function that clears the line.
 func startSpinner(msg string) func() {
 	if !term.FromEnv().IsTerminalOutput() {
 		return func() {}
@@ -213,6 +224,22 @@ func startSpinner(msg string) func() {
 			wg.Wait()
 		})
 	}
+}
+
+// deduplicateTargets removes duplicate items so combining URLs, --pr, and --author
+// flags never downloads the same PR or issue twice.
+func deduplicateTargets(in []gh.Target) []gh.Target {
+	seen := make(map[string]struct{}, len(in))
+	var out []gh.Target
+	for _, t := range in {
+		key := fmt.Sprintf("%s/%s/%s/%d", t.Owner, t.Repo, t.Kind, t.Number)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, t)
+	}
+	return out
 }
 
 func collectItemMedia(item *store.ArchivedItem) []string {

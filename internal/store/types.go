@@ -35,6 +35,7 @@ const (
 	EventForcePush     TimelineEventKind = "force_push"
 	EventCommit        TimelineEventKind = "commit"
 	EventStateChange   TimelineEventKind = "state_change"
+	EventEdit          TimelineEventKind = "edit"
 )
 
 // TimelineEvent is a unified chronological record for comments, reviews, commits, and force-pushes.

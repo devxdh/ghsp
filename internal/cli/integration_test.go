@@ -82,6 +82,9 @@ func TestRealArchiveAndOfflineReplay(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(prDir, "pr.patch")); err != nil {
 		t.Fatalf("expected pr.patch to be saved: %v", err)
 	}
+	if _, err := os.Stat(filepath.Join(prDir, "report.md")); err != nil {
+		t.Fatalf("expected report.md to be saved: %v", err)
+	}
 
 	for i := 1; i < len(prItem.Timeline); i++ {
 		if prItem.Timeline[i].CreatedAt.Before(prItem.Timeline[i-1].CreatedAt) {
@@ -206,6 +209,10 @@ func TestEndToEndBinaryCLI(t *testing.T) {
 	prViewURL := run("pr", "view", prURL, "--dir", archiveDir)
 	if !strings.Contains(prViewURL, prs[0].Title) {
 		t.Fatalf("pr view by URL missing title")
+	}
+	prViewMD := run("pr", "view", strconv.Itoa(prTarget.Number), "--dir", archiveDir, "--md")
+	if !strings.Contains(prViewMD, "# "+prs[0].Title) {
+		t.Fatalf("pr view --md missing markdown title")
 	}
 
 	// 3b. Status overview command

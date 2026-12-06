@@ -13,6 +13,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/devxdh/ghsp/internal/store"
@@ -26,8 +27,9 @@ var (
 	maxAssetBytes = int64(25 << 20) // 25 MiB safety cap per asset
 )
 
-// ExtractMediaURLs finds HTTPS image/attachment URLs from rendered bodyHTML (preferred)
-// and raw markdown body as a fallback. Non-HTTPS URLs are ignored.
+// ExtractMediaURLs pulls HTTPS image and attachment links from bodyHTML first
+// (because GitHub resolves user-attachments to downloadable URLs there) and
+// falls back to markdown image links. Non-HTTPS links are skipped.
 func ExtractMediaURLs(bodyHTML, bodyMarkdown string) []string {
 	seen := make(map[string]struct{})
 	var urls []string
@@ -55,23 +57,38 @@ func ExtractMediaURLs(bodyHTML, bodyMarkdown string) []string {
 	return urls
 }
 
-// DownloadAssets fetches unique HTTPS media URLs into itemDir/assets/ with SSRF protection.
-// It attaches the GitHub token only for github.com hosts and strips Authorization on redirects.
+// DownloadAssets downloads unique HTTPS media URLs into itemDir/assets/ using
+// up to 4 concurrent workers. It sends the GitHub token only to github.com and
+// strips Authorization on redirects so tokens never leak to external hosts.
 func DownloadAssets(itemDir, token string, urls []string) []store.Asset {
 	if len(urls) == 0 {
 		return nil
 	}
 
 	client := newSafeHTTPClient(20 * time.Second)
+	var uniqueURLs []string
 	seen := make(map[string]struct{})
-	var assets []store.Asset
 	for _, rawURL := range urls {
 		if _, ok := seen[rawURL]; ok {
 			continue
 		}
 		seen[rawURL] = struct{}{}
-		assets = append(assets, downloadOne(client, itemDir, token, rawURL))
+		uniqueURLs = append(uniqueURLs, rawURL)
 	}
+
+	assets := make([]store.Asset, len(uniqueURLs))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for i, rawURL := range uniqueURLs {
+		wg.Add(1)
+		go func(idx int, u string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			assets[idx] = downloadOne(client, itemDir, token, u)
+		}(i, rawURL)
+	}
+	wg.Wait()
 	return assets
 }
 

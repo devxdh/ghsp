@@ -59,9 +59,11 @@ ghsp issue view 15188 -R cli/cli
 ghsp pr view 15183 -R cli/cli --comments
 ghsp issue view 15188 -R cli/cli -c
 
-# Output JSON
+# Output JSON or shareable Markdown report
 ghsp pr view 15183 -R cli/cli --json
+ghsp pr view 15183 -R cli/cli --md
 ghsp issue view 15188 -R cli/cli --json
+ghsp issue view 15188 -R cli/cli --md
 ```
 
 ## 5. View Diffs and Force-Push Diffs (Offline)

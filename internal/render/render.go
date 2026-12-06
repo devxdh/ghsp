@@ -171,17 +171,7 @@ func PrintItemView(w io.Writer, item *store.ArchivedItem, showComments bool) err
 			s.dim("("+shortSHA(item.HeadSHA)+")"),
 		)
 		if len(item.Checks) > 0 {
-			passed, failed, other := 0, 0, 0
-			for _, c := range item.Checks {
-				switch strings.ToUpper(c.Conclusion) {
-				case "SUCCESS", "NEUTRAL", "SKIPPED":
-					passed++
-				case "FAILURE", "TIMED_OUT", "ACTION_REQUIRED":
-					failed++
-				default:
-					other++
-				}
-			}
+			passed, failed, other := summarizeChecks(item.Checks)
 			fmt.Fprintf(w, "%s %s, %s, %s\n",
 				s.dim("Checks:"),
 				s.green(fmt.Sprintf("%d passed", passed)),
@@ -196,11 +186,20 @@ func PrintItemView(w io.Writer, item *store.ArchivedItem, showComments bool) err
 		for _, f := range item.Flags {
 			loc := ""
 			if f.File != "" {
-				loc = fmt.Sprintf(" (%s:%d)", SanitizeTerminal(f.File), f.Line)
+				if f.Line > 0 {
+					loc = fmt.Sprintf(" (%s:%d)", SanitizeTerminal(f.File), f.Line)
+				} else {
+					loc = fmt.Sprintf(" (%s)", SanitizeTerminal(f.File))
+				}
 			}
-			sev := s.boldYellow("[" + f.Severity + "]")
-			if strings.EqualFold(f.Severity, "CRITICAL") {
+			var sev string
+			switch strings.ToUpper(f.Severity) {
+			case "CRITICAL":
 				sev = s.boldRed("[" + f.Severity + "]")
+			case "HIGH":
+				sev = s.boldYellow("[" + f.Severity + "]")
+			default:
+				sev = s.boldCyan("[" + f.Severity + "]")
 			}
 			fmt.Fprintf(w, "%s %s%s: %s\n", sev, s.bold(f.Rule), s.dim(loc), SanitizeTerminal(f.Message))
 		}
@@ -324,6 +323,28 @@ func printTimelineEvent(w io.Writer, s styler, ev store.TimelineEvent, width int
 			SanitizeTerminal(ev.Body),
 		)
 
+	case store.EventEdit:
+		fmt.Fprintf(w, "\n%s %s %s %s\n",
+			s.boldYellow("[EDITED: "+SanitizeTerminal(ev.Detail)+"]"),
+			actor,
+			s.dim("at"),
+			ts,
+		)
+		if strings.TrimSpace(ev.Body) != "" {
+			for _, l := range strings.Split(strings.TrimRight(SanitizeTerminal(ev.Body), "\n"), "\n") {
+				switch {
+				case strings.HasPrefix(l, "@@"):
+					fmt.Fprintf(w, "  %s\n", s.cyan(l))
+				case strings.HasPrefix(l, "+"):
+					fmt.Fprintf(w, "  %s\n", s.green(l))
+				case strings.HasPrefix(l, "-"):
+					fmt.Fprintf(w, "  %s\n", s.red(l))
+				default:
+					fmt.Fprintf(w, "  %s\n", l)
+				}
+			}
+		}
+
 	case store.EventStateChange:
 		if ev.Detail != "" {
 			fmt.Fprintf(w, "\n%s %s %s %s (%s)\n",
@@ -399,6 +420,8 @@ func renderBody(w io.Writer, s styler, body string, width int) {
 	}
 }
 
+// highlightInlineTokens adds color only to code snippets, links, #refs, and @mentions
+// so normal message text stays in the terminal's default color.
 func highlightInlineTokens(s styler, line string) string {
 	line = inlineCodeRe.ReplaceAllStringFunc(line, func(m string) string {
 		return s.yellow(m)
@@ -432,6 +455,20 @@ func highlightInlineTokens(s styler, line string) string {
 		return m
 	})
 	return line
+}
+
+func summarizeChecks(checks []store.CheckRun) (passed, failed, other int) {
+	for _, c := range checks {
+		switch strings.ToUpper(c.Conclusion) {
+		case "SUCCESS", "NEUTRAL", "SKIPPED":
+			passed++
+		case "FAILURE", "TIMED_OUT", "ACTION_REQUIRED":
+			failed++
+		default:
+			other++
+		}
+	}
+	return passed, failed, other
 }
 
 func shortSHA(sha string) string {

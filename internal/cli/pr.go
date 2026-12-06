@@ -70,6 +70,7 @@ func newPRListCmd(rootOpts *rootOpts) *cobra.Command {
 func newPRViewCmd(rootOpts *rootOpts) *cobra.Command {
 	var showComments bool
 	var asJSON bool
+	var asMarkdown bool
 
 	cmd := &cobra.Command{
 		Use:   "view <number|url>",
@@ -97,12 +98,17 @@ func newPRViewCmd(rootOpts *rootOpts) *cobra.Command {
 			if asJSON {
 				return writeJSON(item)
 			}
+			if asMarkdown {
+				fmt.Fprint(os.Stdout, render.BuildMarkdownReport(item))
+				return nil
+			}
 			return render.PrintItemView(os.Stdout, item, showComments)
 		},
 	}
 
 	cmd.Flags().BoolVarP(&showComments, "comments", "c", false, "Show full chronological comments, reviews, and force-pushes")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Output JSON")
+	cmd.Flags().BoolVar(&asMarkdown, "md", false, "Output shareable Markdown report")
 	return cmd
 }
 
@@ -136,44 +142,19 @@ func newPRDiffCmd(rootOpts *rootOpts) *cobra.Command {
 				if strings.ContainsAny(commitSHA, "/\\.") {
 					return fmt.Errorf("invalid commit SHA %q", commitSHA)
 				}
-				matches, err := filepath.Glob(filepath.Join(commitsDir, commitSHA+"*.patch"))
-				if err != nil {
-					return err
-				}
-				if len(matches) == 0 {
-					return fmt.Errorf("no archived commit patch matching %q", commitSHA)
-				}
-				for _, m := range matches {
-					data, err := os.ReadFile(m)
-					if err != nil {
-						return err
-					}
-					fmt.Fprintf(os.Stdout, "=== %s ===\n", filepath.Base(m))
-					render.PrintDiff(os.Stdout, string(data))
-					fmt.Fprintln(os.Stdout)
-				}
-				return nil
+				return printMatchedDiffs(
+					filepath.Join(commitsDir, commitSHA+"*.patch"),
+					fmt.Sprintf("no archived commit patch matching %q", commitSHA),
+					true,
+				)
 			}
 
 			if allCommits {
-				matches, err := filepath.Glob(filepath.Join(commitsDir, "*.patch"))
-				if err != nil {
-					return err
-				}
-				if len(matches) == 0 {
-					fmt.Fprintln(os.Stdout, "No commit patches archived for this PR.")
-					return nil
-				}
-				for _, m := range matches {
-					data, err := os.ReadFile(m)
-					if err != nil {
-						return err
-					}
-					fmt.Fprintf(os.Stdout, "=== %s ===\n", filepath.Base(m))
-					render.PrintDiff(os.Stdout, string(data))
-					fmt.Fprintln(os.Stdout)
-				}
-				return nil
+				return printMatchedDiffs(
+					filepath.Join(commitsDir, "*.patch"),
+					"No commit patches archived for this PR.",
+					false,
+				)
 			}
 
 			if !forcePush {
@@ -185,24 +166,11 @@ func newPRDiffCmd(rootOpts *rootOpts) *cobra.Command {
 				return nil
 			}
 
-			matches, err := filepath.Glob(filepath.Join(commitsDir, "forcepush-*.diff"))
-			if err != nil {
-				return err
-			}
-			if len(matches) == 0 {
-				fmt.Fprintln(os.Stdout, "No force-push diffs archived for this PR.")
-				return nil
-			}
-			for _, m := range matches {
-				data, err := os.ReadFile(m)
-				if err != nil {
-					return err
-				}
-				fmt.Fprintf(os.Stdout, "=== %s ===\n", filepath.Base(m))
-				render.PrintDiff(os.Stdout, string(data))
-				fmt.Fprintln(os.Stdout)
-			}
-			return nil
+			return printMatchedDiffs(
+				filepath.Join(commitsDir, "forcepush-*.diff"),
+				"No force-push diffs archived for this PR.",
+				false,
+			)
 		},
 	}
 
@@ -210,6 +178,32 @@ func newPRDiffCmd(rootOpts *rootOpts) *cobra.Command {
 	cmd.Flags().StringVar(&commitSHA, "commit", "", "Show archived patch for a specific commit SHA (full or prefix)")
 	cmd.Flags().BoolVar(&allCommits, "commits", false, "Show all archived commit patches")
 	return cmd
+}
+
+// printMatchedDiffs prints every diff/patch file matching pattern (used by --commit,
+// --commits, and --force-push) with a clear filename header before each file.
+func printMatchedDiffs(pattern, emptyMsg string, errOnEmpty bool) error {
+	matches, err := filepath.Glob(pattern)
+	if err != nil {
+		return err
+	}
+	if len(matches) == 0 {
+		if errOnEmpty {
+			return fmt.Errorf("%s", emptyMsg)
+		}
+		fmt.Fprintln(os.Stdout, emptyMsg)
+		return nil
+	}
+	for _, m := range matches {
+		data, err := os.ReadFile(m)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stdout, "=== %s ===\n", filepath.Base(m))
+		render.PrintDiff(os.Stdout, string(data))
+		fmt.Fprintln(os.Stdout)
+	}
+	return nil
 }
 
 func writeJSON(v any) error {

@@ -66,6 +66,7 @@ func newIssueListCmd(rootOpts *rootOpts) *cobra.Command {
 func newIssueViewCmd(rootOpts *rootOpts) *cobra.Command {
 	var showComments bool
 	var asJSON bool
+	var asMarkdown bool
 
 	cmd := &cobra.Command{
 		Use:   "view <number|url>",
@@ -93,11 +94,16 @@ func newIssueViewCmd(rootOpts *rootOpts) *cobra.Command {
 			if asJSON {
 				return writeJSON(item)
 			}
+			if asMarkdown {
+				fmt.Fprint(os.Stdout, render.BuildMarkdownReport(item))
+				return nil
+			}
 			return render.PrintItemView(os.Stdout, item, showComments)
 		},
 	}
 
 	cmd.Flags().BoolVarP(&showComments, "comments", "c", false, "Show full chronological comments and timeline")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Output JSON")
+	cmd.Flags().BoolVar(&asMarkdown, "md", false, "Output shareable Markdown report")
 	return cmd
 }

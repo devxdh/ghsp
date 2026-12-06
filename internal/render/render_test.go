@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/devxdh/ghsp/internal/store"
 )
 
 func TestSanitizeTerminal(t *testing.T) {
@@ -35,5 +38,47 @@ func TestRenderBodySelectiveStyling(t *testing.T) {
 	}
 	if !strings.Contains(out, "Plain message prose should stay simple.") {
 		t.Fatalf("expected plain prose to remain uncolored, got %q", out)
+	}
+}
+
+func TestBuildMarkdownReport(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	item := &store.ArchivedItem{
+		Kind:              store.KindPR,
+		Owner:             "octocat",
+		Repo:              "example",
+		Number:            42,
+		Title:             "Update config",
+		Body:              "Looks harmless.",
+		State:             "OPEN",
+		Author:            "bob",
+		AuthorAssociation: "CONTRIBUTOR",
+		CreatedAt:         now,
+		ArchivedAt:        now,
+		HeadRef:           "patch-1",
+		BaseRef:           "main",
+		HeadSHA:           "1234567890",
+		Flags: []store.RedFlag{
+			{Severity: "INFO", Rule: "sensitive-file-touch", File: "package.json", Message: "modifies CI, build, or execution config file"},
+		},
+		Timeline: []store.TimelineEvent{
+			{
+				Kind:      store.EventEdit,
+				CreatedAt: now,
+				Actor:     "bob",
+				Detail:    "PR description",
+				Body:      "-old\n+Looks harmless.",
+			},
+		},
+	}
+
+	md := BuildMarkdownReport(item)
+	if strings.Contains(md, "\x1b[") {
+		t.Fatalf("expected no ANSI escape codes in report.md")
+	}
+	for _, want := range []string{"# Update config (#42)", "## Red Flags", "sensitive-file-touch", "### [EDITED: PR description] `@bob`"} {
+		if !strings.Contains(md, want) {
+			t.Fatalf("report.md missing %q", want)
+		}
 	}
 }

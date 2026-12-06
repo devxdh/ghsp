@@ -40,16 +40,19 @@ docs/
 ## 2. Repo-Wide Rules
 
 ### 2.1 Runtime, Dependencies, and Builds
+
 - **Go with `CGO_ENABLED=0`:** All release targets (`linux`, `darwin`, `windows` for `amd64`/`arm64`) must compile as static binaries without CGO.
 - **Keep dependencies minimal:** Reuse stdlib and `github.com/cli/go-gh/v2` + `github.com/spf13/cobra`. Do not add SQLite, ORMs, `go-git`, TUI frameworks, or background daemons.
 
 ### 2.2 Formatting, Linting, and Comments
+
 - **Formatting & Vet:** Run `make vet` (`go vet ./...`) and keep all Go files `gofmt`-clean.
 - **Package comments:** Every Go package must have a `// Package <name> ...` (or `// Command ghsp ...`) doc comment.
-- **Plain-English comments:** Write concise docstrings on exported functions and types. Keep inline comments focused on non-obvious *why* (e.g., GitHub API quirks, security boundaries, atomic write invariants) in simple language.
+- **Plain-English comments:** Write concise docstrings on exported functions and types. Keep inline comments focused on non-obvious _why_ (e.g., GitHub API quirks, security boundaries, atomic write invariants) in simple language.
 - **Keep docs in sync:** When adding or changing CLI commands, flags, or red-flag rules, update [README.md](README.md) and [docs/COMMANDS_GUIDE.md](docs/COMMANDS_GUIDE.md) in the same PR.
 
 ### 2.3 Commits and Releases
+
 - Use Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`).
 - Releases are triggered by pushing `v*` tags (`git tag -a vX.Y.Z -m "vX.Y.Z" && git push origin vX.Y.Z`), which runs `.github/workflows/release.yml`.
 
@@ -71,23 +74,27 @@ Because `ghsp` handles untrusted PRs/issues and uses the user's `gh` token, trea
 ## 4. Per-Package Guidelines
 
 ### 4.1 `internal/cli`
+
 - Mirror `gh` CLI UX (`-R owner/repo`, auto-detect current git repo, `--json`, `-c/--comments`).
 - Keep `ghsp pr view` / `pr diff` / `issue view` predictable: accept both numbers and GitHub URLs, and when `-R` is omitted, fall back to resolving uniquely from the local archive (`resolveArchivedTarget`).
 - `startSpinner` writes only to `os.Stderr` and only when `term.FromEnv().IsTerminalOutput()` is true so piped/JSON output stays clean.
 - Deduplicate targets in `ghsp archive` (`deduplicateTargets`) so overlapping flags don't re-fetch the same item.
 
 ### 4.2 `internal/gh`
+
 - Reuse `Client.httpClient` across REST calls for connection pooling; use bounded concurrency (4 workers) for commit patches and assets.
 - GitHub's GraphQL `search(type: ISSUE)` requires `is:pr` or `is:issue` in the query string; `SearchByAuthor` queries both separately and merges them.
 - Preserve `userContentEdits` on PRs, issues, comments, and review comments, as well as `HeadRefForcePushedEvent` (`beforeCommit` / `afterCommit`) and `isMinimized` / `isOutdated` flags.
 
 ### 4.3 `internal/store`
+
 - Storage root precedence: `--dir` > `GHSP_DIR` > `$XDG_DATA_HOME/ghsp` > `~/.local/share/ghsp`.
 - Directory layout: `<root>/<owner>/<repo>/{pull,issue}/<number>/`.
 - Use `writeAtomic` (temp file + `os.Rename`) for all writes so interrupted runs never corrupt `item.json` or patches.
 - Never overwrite or delete an existing local archive if an upstream fetch fails (e.g., if GitHub already returned `404`).
 
 ### 4.4 `internal/scan`
+
 - Maintain only the 4 simple checks:
   1. `whitespace-obfuscation` (added line `>300` chars or `>40` consecutive spaces/tabs)
   2. `invisible-bidi-unicode` (BiDi overrides and zero-width chars)
@@ -96,6 +103,7 @@ Because `ghsp` handles untrusted PRs/issues and uses the user's `gh` token, trea
 - Scan both `pr.diff` and all archived `commits/*.patch` / `commits/forcepush-*.diff` files.
 
 ### 4.5 `internal/render`
+
 - **Terminal (`render.go`):** Keep plain message prose in the default terminal foreground; only highlight senders, timestamps, state/bot/outdated/minimized/force-push/edit badges, headings, code blocks, links, `#refs`, and `@mentions`. Never hide collapsed or outdated comments.
 - **Markdown (`report.go`):** `BuildMarkdownReport` must emit clean, ANSI-free Markdown suitable for GitHub Web UI and Gists.
 
@@ -105,4 +113,4 @@ Because `ghsp` handles untrusted PRs/issues and uses the user's `gh` token, trea
 
 - **No mocks for GitHub API:** Integration and E2E tests (`TestRealArchiveAndOfflineReplay`, `TestEndToEndBinaryCLI`) must run against real GitHub targets using active `gh` auth and write only to `t.TempDir()`.
 - **Fast offline unit tests:** Pure unit tests (`scan`, `store`, `render`, URL/target parsing, SSRF IP blocking, completion generation) must pass under `make test-unit` (`go test -v -short ./...`).
-- **Pre-commit check:** Always run `make vet && make test` (or `make test-unit` offline) before pushing.
+- **Pre-commit check:** Always run `make vet && make test` (or `make test-unit` offline).

@@ -1,3 +1,4 @@
+// Package gh fetches pull requests, issues, diffs, timelines, and media using the user's gh CLI auth.
 package gh
 
 import (

@@ -1,3 +1,4 @@
+// Package scan runs lightweight, deterministic checks on archived diffs and timelines for hiding tricks.
 package scan
 
 import (

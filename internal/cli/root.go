@@ -1,3 +1,4 @@
+// Package cli defines the ghsp Cobra commands, flags, and shell completion helpers.
 package cli
 
 import (

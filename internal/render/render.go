@@ -1,3 +1,4 @@
+// Package render formats archived pull requests, issues, diffs, and Markdown reports for display.
 package render
 
 import (

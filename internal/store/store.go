@@ -1,3 +1,4 @@
+// Package store manages flat-file local storage for archived pull requests, issues, diffs, and assets.
 package store
 
 import (
